@@ -127,6 +127,7 @@ async function output(){
       <div class="card" role="dialog" aria-modal="true" :aria-label="t('pourTitle')">
         <div class="chead"><h3>{{ t('pourTitle') }}</h3><button class="cclose" @click="closeDialog">{{ t('aiClose') }}</button></div>
         <div class="cbody">
+          <p class="model-hint">{{ t('pourModelHint') }}</p>
           <p>{{ t('pourIntro') }}</p>
           <div v-if="!ready" class="aineed"><span>{{ t('aiToastNeedCfg') }}</span><button @click="settings">{{ t('setLlm') }}</button></div>
           <template v-else>
@@ -166,6 +167,7 @@ async function output(){
 <style scoped>
 .pour-mask{position:fixed;inset:0;z-index:51;background:var(--scrim);display:grid;place-items:center;padding:16px;backdrop-filter:blur(12px)}
 .card{max-width:720px;min-width:0;max-height:min(88vh,calc(100dvh - 40px - var(--kb,0px)))}
+.card .model-hint{margin:0 0 10px;padding:9px 12px;border-radius:8px;background:var(--accent-soft);color:var(--fg);line-height:1.6}
 .pour-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0;overflow-wrap:anywhere}
 .pour-notes{display:flex;flex-wrap:wrap;gap:5px;padding:8px 0 16px}
 .phrase{border-top:1px solid var(--line);padding-top:10px}
