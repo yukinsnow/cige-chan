@@ -35,7 +35,6 @@ function toggleAi() {
       <button class="menubtn" @click="toggleMenu($event, 'impMenu')">
         <span>{{ t('btnImpMenu') }}</span><Icon :node="ChevronDown" :size="13" class="car" /></button>
       <div class="menu" id="impMenu">
-        <button @click="openDialog('pour')">{{ t('pourTitle') }}</button>
         <button @click="onImpTxt('lyrics')">{{ t('impLyrics') }}</button>
         <button @click="onImpTxt('auto')">{{ t('btnImpTxt') }}</button>
         <button :data-tip="t('btnImpMidiTitle')" @click="onImpMidi">{{ t('btnImpMidi') }}</button>
@@ -58,9 +57,12 @@ function toggleAi() {
 
     <div class="grow"></div>
     <button :data-tip="t('btnReflowTitle')" @click="onReflow">{{ t('btnReflow') }}</button>
-    <button :class="{ 'ai-running': aiUi.busy }" @click="toggleAi"
-            :data-tip="aiUi.busy ? t('aiBtnRunningTitle') : t('aiBtnTitle')">
-      {{ aiUi.busy ? t('aiBtnRunning') : t('aiBtn') }}</button>
+    <div class="ai-tools">
+      <button :class="{ 'ai-running': aiUi.busy }" @click="toggleAi"
+              :data-tip="aiUi.busy ? t('aiBtnRunningTitle') : t('aiBtnTitle')">
+        {{ aiUi.busy ? t('aiBtnRunning') : t('aiBtn') }}</button>
+      <button @click="openDialog('pour')">{{ t('pourTitle') }}</button>
+    </div>
     <button :class="{ on: state.aid }" :data-tip="t('aidTitle')" @click="toggleAid">
       <Icon :node="SpellCheck" /></button>
     <button :data-tip="t('setTitle')" @click="openDialog('settings')"><Icon :node="Settings" /></button>
