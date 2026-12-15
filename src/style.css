@@ -461,6 +461,15 @@ pre{background:var(--sunk);border:none;border-radius:var(--r-md);padding:12px 14
 .aiadv select:focus{border-color:var(--accent)}
 .aiadv b{color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
 .aibtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+#aip .aibtns{margin-top:10px}
+#aip .ailog{max-height:min(160px,18vh)}
+.askbody p{overflow-wrap:anywhere;min-width:0}
+@media(max-width:560px){
+  #aip .aibtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px;gap:6px}
+  #aip .aibtns .cclose{grid-column:1/-1;position:absolute;top:9px;right:14px}
+  #aip .card{position:relative}
+  #aip .aibtns button{white-space:normal;padding:6px;font-size:12px}
+}
 .aibtns .stop{border-color:var(--ovf);color:var(--ovf);font-weight:600}
 .aibtns .stop:hover{border-color:var(--ovf);color:var(--ovf);background:rgba(229,106,74,.12)}
 /* 顶栏 AI 按钮：运行中亮起呼吸点，提示后台还有任务在跑 */
@@ -709,9 +718,19 @@ input[type="range"]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--a
 .sel-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sel-btn .car{opacity:.6;transition:transform var(--dur-2) var(--ease)}
 .sel-btn .car.up{transform:rotate(180deg)}
-.sel-list{top:calc(100% + 5px);left:0;right:0;min-width:100%;max-height:260px;overflow:auto}
-.sel-list button{justify-content:space-between;gap:10px}
-.sel-list button.on{color:var(--accent);font-weight:600}
+#aip .aiadv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin-bottom:0}
+#aip .aiadv .aihint{grid-column:2}
+#aip .sel-btn{min-width:0;padding:8px 10px}
+.sel-btn .car,.sel-list svg{flex:none}
+.menu.sel-list.show{position:fixed;z-index:65;min-width:0;max-height:260px;overflow:auto;overscroll-behavior:contain;
+  animation:none;border:1px solid var(--line);background:var(--panel2);box-sizing:border-box}
+.sel-list button{flex:none;justify-content:space-between;gap:10px;white-space:normal;overflow-wrap:anywhere}
+.sel-list button.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+.ailog-row{overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:480px){
+  #aip .aiadv{grid-template-columns:minmax(0,1fr)}
+  #aip .aiadv .aihint{grid-column:1}
+}
 /* 分类标签有长短两版：宽屏用全称，窄屏平铺时用短的 */
 .navshort{display:none}
 

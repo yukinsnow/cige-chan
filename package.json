@@ -1,14 +1,14 @@
 {
   "name": "cige-chan",
   "private": true,
-  "version": "3.0.0-beta.1",
+  "version": "3.1.0",
   "description": "词格酱 · 中文歌词写作台",
   "type": "module",
   "scripts": {
     "dev:web": "vite",
     "build:web": "vite build",
     "preview": "vite preview",
-    "test": "node tests/roundtrip.test.mjs && node tests/rhyme.test.mjs && node tests/validate.test.mjs && node --test tests/v3.test.mjs",
+    "test": "node tests/roundtrip.test.mjs && node tests/rhyme.test.mjs && node tests/validate.test.mjs && node --test tests/v3.test.mjs tests/vocal.test.mjs",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
@@ -17,13 +17,15 @@
     "ios:stage": "node scripts/stage-ios-icons.cjs && node scripts/stage-ios-localizations.cjs && node scripts/patch-ios-project.cjs"
   },
   "dependencies": {
+    "cbor-x": "^1.6.9",
+    "fzstd": "^0.1.1",
     "lucide": "^1.41.0",
+    "pinyin-pro": "^3.29.3",
     "vue": "^3.5.13"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
     "@vitejs/plugin-vue": "^5.2.1",
-    "pinyin-pro": "^3.29.3",
     "vite": "^6.0.7"
   }
 }

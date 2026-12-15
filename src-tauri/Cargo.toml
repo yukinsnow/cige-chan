@@ -1,6 +1,6 @@
 [package]
 name = "cige-chan"
-version = "3.0.0-beta.1"
+version = "3.1.0"
 description = "词格酱 · 中文歌词写作台"
 authors = ["yukinsnow"]
 edition = "2021"
@@ -15,6 +15,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "system-proxy"] }
+tokio = { version = "1", features = ["sync", "macros", "time"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"

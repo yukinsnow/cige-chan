@@ -1,4 +1,6 @@
 <script setup>
+import { defineAsyncComponent } from 'vue';
+const VocalDialog = defineAsyncComponent(() => import('./components/VocalDialog.vue'));
 import Toolbar from './components/Toolbar.vue';
 import TitleStrip from './components/TitleStrip.vue';
 import WindowControls from './components/WindowControls.vue';
@@ -62,4 +64,5 @@ defineProps({
   <ConfirmDialog />
   <PickDialog />
   <AiPanel />
+  <VocalDialog />
 </template>

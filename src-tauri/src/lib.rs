@@ -140,6 +140,16 @@ async fn open_binary(
     filter_name: String,
     exts: Vec<String>,
 ) -> Result<Option<Vec<u8>>, String> {
+    Ok(pick_bytes(app, filter_name, exts)?.map(|(_, bytes)| bytes))
+}
+
+#[tauri::command]
+async fn open_vocal(app: tauri::AppHandle) -> Result<Option<(String, Vec<u8>)>, String> {
+    let extensions = ["svp", "acep", "ace", "vsqx", "ust"];
+    pick_bytes(app, "SVP / ACEP / VSQX / UST".into(), extensions.iter().map(|s| s.to_string()).collect())
+}
+
+fn pick_bytes(app: tauri::AppHandle, filter_name: String, exts: Vec<String>) -> Result<Option<(String, Vec<u8>)>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let ext_refs: Vec<&str> = exts.iter().map(|s| s.as_str()).collect();
 
@@ -152,8 +162,9 @@ async fn open_binary(
 
     let picked = rx.recv().map_err(|e| e.to_string())?;
     let Some(fp) = picked else { return Ok(None) };
+    let name = opened_name(&fp);
     let bytes = app.fs().read(fp).map_err(|e| e.to_string())?;
-    Ok(Some(bytes))
+    Ok(Some((name, bytes)))
 }
 
 /// 弹系统保存对话框，把二进制内容原样写到用户选的位置（给 MIDI 导出用）。
@@ -183,14 +194,18 @@ async fn save_binary(
     Ok(Some(label))
 }
 
+mod ai;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(ai::Requests::default())
         .invoke_handler(tauri::generate_handler![
-            save_text, open_text, open_binary, save_binary
+            ai::ai_chat, ai::ai_cancel,
+            save_text, open_text, open_binary, open_vocal, save_binary
         ])
         .run(tauri::generate_context!())
         .expect("词格酱启动失败");

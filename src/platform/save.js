@@ -39,18 +39,19 @@ async function download(name,text){
 }
 /* MIDI 是二进制，不能走上面那套（save_text 用 String 存内容，非 UTF-8
    字节会被弄坏），单独走 save_binary。 */
-async function downloadBinary(name, bytes){
+async function downloadBinary(name, bytes, ext='mid'){
+  const midi = ext === 'mid';
   if(TAURI){
     try{
       const p = await TAURI.core.invoke("save_binary", {
-        defaultName: name, filterName: t("dlgFilterMidi"), exts: ["mid"], contents: Array.from(bytes)
+        defaultName: name, filterName: midi ? t("dlgFilterMidi") : ext.toUpperCase(), exts: [ext], contents: Array.from(bytes)
       });
       /* 安卓只有 content:// URI，说不出存到哪；p 为 null 才是取消。 */
       if(p !== null) toast(p ? t("toastSavedTo", p) : t("toastSaved"));
     }catch(e){ toast(t("toastSaveFail", e)); }
     return;
   }
-  const b = new Blob([bytes], {type:"audio/midi"});
+  const b = new Blob([bytes], {type:midi?"audio/midi":"application/octet-stream"});
   if(!await shareFile(name,b)) saveBlob(name,b);
 }
 

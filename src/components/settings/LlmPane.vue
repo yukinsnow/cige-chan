@@ -7,13 +7,14 @@ import { Check, ShieldCheck } from 'lucide';
 
 const cfg = key => computed({
   get: () => aiCfg[key],
-  set: v => { aiCfg[key] = v; aiSaveCfg(); },
+  set: v => { aiUi.testResult = ''; aiCfg[key] = v; aiSaveCfg(); },
 });
 const num = key => computed({
   get: () => aiCfg[key],
-  set: v => { aiCfg[key] = +v; aiSaveCfg(); },
+  set: v => { aiUi.testResult = ''; aiCfg[key] = +v; aiSaveCfg(); },
 });
 const baseUrl = cfg('baseUrl'), apiKey = cfg('apiKey'), model = cfg('model');
+const stream = cfg('stream'), idleSec = num('idleSec');
 const maxTokens = num('maxTokens'), temperature = num('temperature');
 
 // 没同意免责声明之前不给填——接口是用户自己的钱和自己的内容，得先看清楚
@@ -48,6 +49,11 @@ const revoke = () => { aiCfg.agreed = false; aiSaveCfg(); };
       <span class="aihint">{{ t('aiModelHint') }}</span></div>
 
     <h4>{{ t('aiAdvH4') }}</h4>
+    <label class="ck"><input type="checkbox" v-model="stream" :disabled="aiUi.busy || aiUi.testing">
+      <span>{{ t('aiStream') }}<i>{{ t('aiStreamHint') }}</i></span></label>
+    <div class="airow aiadv"><label>{{ t('aiIdle') }}</label>
+      <input type="range" min="60" max="600" step="30" v-model="idleSec" :disabled="aiUi.busy || aiUi.testing">
+      <b>{{ idleSec }} s</b></div>
     <div class="airow aiadv"><label>{{ t('aiMaxTokensLabel') }}</label>
       <input type="range" min="500" max="8000" step="100" v-model="maxTokens" :disabled="aiUi.busy || aiUi.testing">
       <b>{{ maxTokens }}</b></div>
@@ -60,5 +66,6 @@ const revoke = () => { aiCfg.agreed = false; aiSaveCfg(); };
       <button v-else :disabled="aiUi.busy" @click="aiTest">
         {{ t('aiTestBtn') }}</button>
     </div>
+    <p role="status" aria-live="polite" style="overflow-wrap:anywhere;white-space:pre-wrap">{{ aiUi.testing ? t('aiTesting') : aiUi.testResult }}</p>
   </template>
 </template>

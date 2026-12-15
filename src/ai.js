@@ -1,3 +1,4 @@
+import { parseChatBody, readChatBody } from './core/chatResponse.js';
 import { reactive } from 'vue';
 import { state, ui, repaint } from './core/state.js';
 import { cap, CL, RT } from './core/clusters.js';
@@ -33,7 +34,7 @@ import { ask } from './ui/confirm.js';
 const AI_STORE_KEY = "cige.ai.v1";
 
 /* ---------- 设置（只存本机） ---------- */
-const aiCfg = reactive({ baseUrl: "", apiKey: "", model: "", style: "", maxTokens: 3000, temperature: 0.9, scope: "all", agreed: false });
+const aiCfg = reactive({ baseUrl: "", apiKey: "", model: "", style: "", stream: true, idleSec: 180, maxTokens: 3000, temperature: 0.9, scope: "all", agreed: false });
 try{
   const s = localStorage.getItem(AI_STORE_KEY);
   if(s){ const o = JSON.parse(s); if(o && typeof o === "object") Object.assign(aiCfg, o); }
@@ -57,6 +58,10 @@ function aiEndpoint(input){
   return url.href;
 }
 
+export function vocalReady(){
+  if(!aiReady()) return false;
+  try{ return !!aiEndpoint(aiCfg.baseUrl); }catch{ return false; }
+}
 export function aiReady(){
   return aiCfg.agreed === true && [aiCfg.baseUrl, aiCfg.apiKey, aiCfg.model].every(v => typeof v === 'string' && v.trim());
 }
@@ -69,7 +74,7 @@ export async function aiChat(messages, opts){
   if(!aiReady()) throw Error(t('aiToastNeedCfg'));
   const url = aiEndpoint(aiCfg.baseUrl);
   const model = aiCfg.model.trim();
-  const body = { model, messages, stream:false };
+  const body = { model, messages, stream:aiCfg.stream !== false };
   const limit = opts.maxTokens ?? aiCfg.maxTokens;
   if(/^(?:o[134](?:-|$)|gpt-5(?:[.-]|$))/i.test(model)) body.max_completion_tokens = limit;
   else {
@@ -80,25 +85,55 @@ export async function aiChat(messages, opts){
   const cancel = () => ctrl.abort();
   if(opts.signal?.aborted) throw aiAbortedErr();
   opts.signal?.addEventListener('abort', cancel, {once:true});
-  const timer = setTimeout(cancel, opts.timeout ?? 120000);
+  const idleMs = Math.round(opts.timeout ?? Math.min(600,Math.max(60,Number(aiCfg.idleSec)||180))*1000);
+  let timer;
+  const activity = () => { clearTimeout(timer); timer=setTimeout(cancel,idleMs); };
+  const deadline = setTimeout(cancel,1800000);
+  const host = globalThis.window;
+  const native = host?.__TAURI_INTERNALS__ && host.__TAURI__?.core?.invoke;
   let resp, raw;
   try{
-    resp = await fetch(url, {
-      method:'POST', signal:ctrl.signal, body:JSON.stringify(body),
-      headers:{'Content-Type':'application/json', Authorization:'Bearer ' + aiCfg.apiKey.trim()}
-    });
-    raw = await resp.text();
+    const key = aiCfg.apiKey.trim();
+    const payload = JSON.stringify(body);
+    if(native){
+      const id = host.crypto.randomUUID();
+      let rejectStop;
+      const aborted = new Promise((_,reject)=>{rejectStop=reject;});
+      const stop = () => {
+        rejectStop(Error('cancelled'));
+        native('ai_cancel',{id}).catch(()=>{});
+      };
+      ctrl.signal.addEventListener('abort',stop,{once:true});
+      try{
+        const reply = await Promise.race([native('ai_chat',{id,url,key,body:payload,idleMs}),aborted]);
+        if(ctrl.signal.aborted) throw Error('cancelled');
+        raw = reply.text;
+        resp = {status:reply.status, ok:reply.status >= 200 && reply.status < 300};
+      }finally{ ctrl.signal.removeEventListener('abort',stop); }
+    }else{
+      activity();
+      resp = await fetch(url, {
+        method:'POST', signal:ctrl.signal, body:payload,
+        headers:{'Content-Type':'application/json', Authorization:'Bearer ' + key}
+      });
+      activity();
+      raw = await readChatBody(resp, activity);
+    }
   }catch(e){
     if(opts.signal?.aborted) throw aiAbortedErr();
-    if(ctrl.signal.aborted) throw Error(t('aiTimeout'));
-    throw Error(t('aiErrNetwork', e.message));
+    if(ctrl.signal.aborted || e === 'timeout') throw Error(t('aiTimeout'));
+    const detail = String(e?.message ?? e).replaceAll(aiCfg.apiKey.trim(),'***');
+    throw Error(t(native ? 'aiNativeError' : 'aiErrNetwork', detail));
   }finally{
+    clearTimeout(deadline);
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', cancel);
   }
   if(opts.signal?.aborted) throw aiAbortedErr();
   let data;
-  try{ data = JSON.parse(raw); }catch{}
+  try{ data = parseChatBody(raw); }catch(e){
+    if(resp.ok && e.message === 'Incomplete SSE') throw Error(t('aiInterrupted'));
+  }
   if(!resp.ok || data?.error){
     const detail = data?.error?.message || data?.message || raw || resp.statusText;
     throw Error(t('aiErrHttp', resp.status, String(detail).replaceAll(aiCfg.apiKey.trim(), '***').slice(0,300)));
@@ -111,7 +146,7 @@ export async function aiChat(messages, opts){
 }
 
 /* 从回复里抠 JSON（容错：剥 ```json 代码栅栏、截取第一个 { 到最后一个 }） */
-function aiParseJson(text){
+export function aiParseJson(text){
   let s = String(text).trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/);
   if(fence) s = fence[1].trim();
@@ -121,8 +156,19 @@ function aiParseJson(text){
 }
 
 /* ---------- 提示词 ---------- */
-function aiSongBrief(){
-  const secs = state.sections.map(sec => {
+function aiSongBrief(focus){
+  let sections = state.sections;
+  if(focus && sections.reduce((sum,s)=>sum+s.lines.length,0)>24){
+    const all=sections.flatMap((s,si)=>s.lines.map((L,li)=>({L,si,li})));
+    const i=all.findIndex(x=>x.si===focus.si && x.li===focus.li);
+    const nearby=all.slice(Math.max(0,i-8),i+5);
+    sections=[];
+    for(const x of nearby){
+      if(sections.at(-1)?.si!==x.si) sections.push({si:x.si,name:state.sections[x.si].name,lines:[]});
+      sections.at(-1).lines.push(x.L);
+    }
+  }
+  const secs = sections.map(sec => {
     const lines = sec.lines.map(L => {
       const cl = CL(RT(L.t)), C = cap(L);
       const parts = [];
@@ -183,16 +229,24 @@ function aiCheckFill(text, g){
 
 /* 把「分句间空格分隔」的文本写回一句（格子钉死的规则跟手填一致：多余截掉、不足留空）。
    原写法若非空且变了，自动存进该句的备选版本——跟应用「不会丢稿」的规矩一致。 */
-function aiApplyLineText(L, text){
+function aiApplyLineText(L, text, fillOnly = false){
   const parts = text.split(/\s+/).filter(Boolean);
   let out = "";
   for(let gi = 0; gi < L.g.length; gi++){
     const cl = CL(parts[gi] || "");
     for(let k = 0; k < L.g[gi]; k++) out += cl[k] !== undefined ? cl[k] : " ";
   }
+  if(fillOnly){
+    const original = CL(L.t), generated = CL(out);
+    if(generated.length !== cap(L)) return false;
+    for(let i=0; i<generated.length; i++) if(isEmptyCell(original[i])) original[i] = generated[i];
+    out = original.join('');
+    if(CL(out).length !== original.length) return false;
+  }
   const prev = RT(L.t), next = RT(out);
   if(prev && next !== prev && Array.isArray(L.alts) && !L.alts.includes(prev)) L.alts.push(prev);
   L.t = out;
+  return true;
 }
 
 /* ---------- 处理范围 ---------- */
@@ -210,9 +264,10 @@ function aiLinesInScope(){
   });
   return out;
 }
+const isEmptyCell = c => c === undefined || c === ' ' || c === '　' || c === '□';
 function incomplete({L}){
   const cells = CL(RT(L.t));
-  return cells.length < cap(L) || cells.slice(0,cap(L)).some(c => c === ' ' || c === '　' || c === '□');
+  return cells.length < cap(L) || cells.slice(0,cap(L)).some(isEmptyCell);
 }
 function aiPendingLines(){
   return aiLinesInScope().filter(incomplete);
@@ -225,8 +280,8 @@ async function aiFillLine(sec, L, opts){
   const messages = [
     { role: "system", content: aiSystemPrompt() },
     { role: "user", content:
-        "全曲词格与当前进度（□ 是空格，每句开头的 2/2/3 是分句格数）：\n\n" + aiSongBrief() +
-        "\n\n现在只处理这一句（词格 " + L.g.join("/") + "）：\n" + aiLineBrief(L) +
+        "相邻歌词与当前进度（□ 是空格，2/2/3 是分句格数）：\n\n" + aiSongBrief(opts) +
+        "\n\n当前段落：【" + sec.name + "】。现在只处理这一句（词格 " + L.g.join("/") + "）：\n" + aiLineBrief(L) +
         (opts.rewrite ? "\n\n请在保持原词格的前提下重写这句。" : "\n\n请填满本句所有 □，保留已有文字。") +
         "\nnote 里用一句话说明你的填写思路。" }
   ];
@@ -250,7 +305,7 @@ async function aiFillLine(sec, L, opts){
 let aiTestCtrl = null;       // 测试连接的独立中止器
 
 /* ---------- 运行控制 / 进度 ---------- */
-const aiUi = reactive({ busy:false, shown:false, testing:false, done:0, total:0, msg:"", stopping:false, log:[] });
+const aiUi = reactive({ busy:false, shown:false, testResult:"", testing:false, done:0, total:0, msg:"", stopping:false, log:[] });
 let aiAbort = null;          // { cancelled, ctrl:AbortController }
 
 
@@ -281,40 +336,44 @@ function aiSameLine(si, li, before){
 async function aiRunAll(mode){
   if(aiUi.busy || aiUi.testing) return;
   if(!aiReady()){
-    aiOpenPanel();
-    toast(t("aiToastNeedCfg"));
+    aiUi.testResult = t('aiToastNeedCfg');
     return;
   }
+  aiUi.testResult = '';
   const revision = ui.projectRev;
   const scopeLines = aiLinesInScope();
-  const todo = mode === "fill" ? scopeLines.filter(incomplete) : scopeLines;
-  const rewrite = mode === 'fill' && !todo.length;
+  const rewrite = mode === 'rewrite';
+  const generating = mode === 'fill' || rewrite;
+  const todo = mode === 'fill' ? scopeLines.filter(incomplete) : scopeLines;
+  if(!todo.length){ toast(t('aiPendingNone')); return; }
   if(rewrite){
-    if(!await ask(t('aiConfirmAllFilled')) || revision !== ui.projectRev || aiUi.busy || aiUi.testing) return;
-    todo.push(...scopeLines);
+    const scope = aiCfg.scope, si = aiScopeIndex();
+    if(scope !== 'all' && si === null) return;
+    const name = si === null ? t('aiScopeAll') : t('aiScopeSec',si+1,state.sections[si].name);
+    if(!await ask(t('aiConfirmRewrite',name,todo.length)) || revision !== ui.projectRev || scope !== aiCfg.scope || aiUi.busy || aiUi.testing) return;
   }
 
   aiSaveCfg();
   aiAbort = { cancelled: false, ctrl: new AbortController() };
   const signal = aiAbort.ctrl.signal;
   aiSetBusy(true);
-  aiUi.done = 0; aiUi.total = mode === "fill" ? todo.length : Math.max(todo.length, 1);
-  aiSetProgress(0, aiUi.total, mode === "fill" ? t("aiWorkingFill") : t("aiWorkingCheck"));
+  aiUi.done = 0; aiUi.total = generating ? todo.length : Math.max(todo.length, 1);
+  aiSetProgress(0, aiUi.total, generating ? t("aiWorkingFill") : t("aiWorkingCheck"));
   const startedAt = Date.now();
   let failure = "";
   let ok = 0, skip = 0, stopped = false, notes = [];
   try{
-    if(mode === "fill"){
+    if(generating){
       for(const item of todo){
         if(aiAbort.cancelled || ui.projectRev !== revision){ stopped = true; break; }
         aiSetProgress(aiUi.done, aiUi.total, t("aiProgress", item.si + 1, item.li + 1));
         try{
           const before = JSON.stringify(item.L);
-          const r = await aiFillLine(item.sec, item.L, { signal, rewrite });
+          const r = await aiFillLine(item.sec, item.L, { signal, rewrite, si:item.si, li:item.li });
           if(aiAbort.cancelled || ui.projectRev !== revision){ stopped = true; break; }
           const L = aiSameLine(item.si, item.li, before);
           if(!L){ skip++; aiUi.done++; continue; }
-          aiApplyLineText(L, r.text);
+          if(!aiApplyLineText(L, r.text, !rewrite)){ skip++; aiUi.done++; continue; }
           save();
           if(r.note) notes.push(t("aiNoteLine", item.si + 1, item.li + 1) + " " + r.note);
           ok++;
@@ -377,7 +436,7 @@ async function aiRunAll(mode){
     let summary;
     if(failure) summary = failure;
     else if(stopped) summary = t("aiDoneStopped", ok, skip, secs);
-    else summary = mode === "fill" ? t("aiDoneFill", ok, skip, secs) : t("aiDoneCheck", ok, skip, secs);
+    else summary = generating ? t("aiDoneFill", ok, skip, secs) : t("aiDoneCheck", ok, skip, secs);
     aiSetProgress(stopped || failure ? aiUi.done : aiUi.total, aiUi.total, summary);
     if(notes.length){
       aiLog(summary + "\n" + notes.join("\n"));
@@ -394,20 +453,20 @@ async function aiRunAll(mode){
 async function aiTest(){
   if(aiUi.busy || aiUi.testing) return;
   if(!aiReady()){
-    aiOpenPanel();
-    toast(t("aiToastNeedCfg"));
+    aiUi.testResult = t('aiToastNeedCfg');
     return;
   }
+  aiUi.testResult = '';
   aiUi.testing = true;
   aiTestCtrl = new AbortController();
   try{
-    const r = await aiChat([{ role: "user", content: "请只回复两个字：正常" }], { temperature: 0, maxTokens: Math.min(512,aiCfg.maxTokens), timeout:30000, signal: aiTestCtrl.signal });
+    const r = await aiChat([{ role: "user", content: "请只回复两个字：正常" }], { temperature: 0, maxTokens: Math.min(512,aiCfg.maxTokens), signal: aiTestCtrl.signal });
     const reply = String(r).trim().slice(0, 60);
-    aiLog(t("aiToastTestOk", reply)); toast(t("aiToastTestOk", reply));
+    aiUi.testResult = t('aiToastTestOk', reply);
   }catch(e){
-    if(e.aiAborted) aiLog(t("aiErrAborted"));   // 测试连接被中止：静默记日志即可
-    else { aiLog(t("aiToastTestFail", e.message)); toast(t("aiToastTestFail", e.message)); }
+    aiUi.testResult = e.aiAborted ? t('aiErrAborted') : t('aiToastTestFail', e.message);
   }finally{
+    aiLog(aiUi.testResult);
     aiTestCtrl = null;
     aiUi.testing = false;
   }

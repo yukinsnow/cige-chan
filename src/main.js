@@ -297,7 +297,9 @@ async function newProject(){ if(!await ask(t("confirmNew"))) return;
   const secs = replaceWith(JSON.parse(JSON.stringify(SAMPLE)));
   if(!secs) return;
   state.title = t("untitled"); state.sections = secs; redraw(); }
-addEventListener("keydown",e=>{ if(e.key === "Escape" && !imeKey(e)){ closeDialog(); aiClosePanel(); closeAllMenus(); } });
+addEventListener("keydown",e=>{ if(e.key === "Escape" && !imeKey(e)){
+    if(ui.dialog === 'settings'){ closeAllMenus(); return; }
+    closeDialog(); aiClosePanel(); closeAllMenus(); } });
 function reflow(){
   let result;
   try{ result = reflowSections(state.sections); }catch{ toast(t('editLimit')); return; }

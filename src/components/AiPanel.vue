@@ -9,6 +9,7 @@ import { openDialog } from '../ui/dialogs.js';
 // 去设置就先收起填词面板：两个弹层叠着既看不清也容易点错
 const openLlm = () => {
   aiClosePanel();
+  ui.returnToAi = true;
   ui.settingsTab = 'llm';
   openDialog('settings');
 };
@@ -30,8 +31,9 @@ const scopes = computed(() => [
   { v: 'all', label: t('aiScopeAll') },
   ...state.sections.map((sec, i) => ({ v: 'sec-' + i, label: t('aiScopeSec', i + 1, sec.name) })),
 ]);
+const pendingCount = computed(() => aiPendingLines().length);
 const pending = computed(() => {
-  const n = aiPendingLines().length;
+  const n = pendingCount.value;
   return n ? t('aiPending', n) : t('aiPendingNone');
 });
 const ready = computed(aiReady);
@@ -41,7 +43,7 @@ const progText = computed(() => aiUi.msg || t('aiProg', aiUi.done, aiUi.total));
 // 范围下拉里被删掉的段落要退回整首，否则 select 会显示空
 watch(scopes, list => {
   if (!list.some(o => o.v === aiCfg.scope)) { aiCfg.scope = 'all'; aiSaveCfg(); }
-});
+}, { immediate:true });
 </script>
 
 <template>
@@ -82,8 +84,9 @@ watch(scopes, list => {
         <button class="cclose" :data-tip="t('setLlm')" style="margin-right:auto" :disabled="aiUi.busy" @click="openLlm">
           <Icon :node="Settings" :size="15" /></button>
         <template v-if="!aiUi.busy">
-          <button class="pri" :disabled="!ready || aiUi.testing" @click="aiRunAll('fill')">{{ t('aiGo') }}</button>
-          <button :disabled="!ready || aiUi.testing" @click="aiRunAll('check')">{{ t('aiCheckBtn') }}</button>
+          <button class="pri" :disabled="!ready || aiUi.testing || !pendingCount" @click="aiRunAll('fill')">{{ t('aiGo') }}</button>
+          <button :disabled="!ready || aiUi.testing" @click="aiRunAll('rewrite')">{{ t(scope === 'all' ? 'aiRewriteAll' : 'aiRewriteSection') }}</button>
+          <button :disabled="!ready || aiUi.testing" @click="aiRunAll('check')">{{ t(scope === 'all' ? 'aiCheckBtn' : 'aiCheckSection') }}</button>
         </template>
         <button v-else class="stop" @click="aiStop">
           {{ aiUi.stopping ? t('aiStopping') : t('aiStop') }}</button>

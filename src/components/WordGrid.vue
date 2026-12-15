@@ -236,7 +236,7 @@ function rowEl(sec,si,L,li){
   }
   // p 是原生输入框的字符下标；mark 把它换算成格子下标再记下来、画光标，
   // 这样 curPos/focusRef.pos 在跨行导航和 ＋－ 工具按钮里统一按"第几格"算。
-  function mark(p){ const cellPos = charToCell(CL(io.value), p); curPos = cellPos; focusRef = {si,li,pos:cellPos}; caret(R,L,cellPos); paintSel(R); }
+  function mark(p, after){ const cellPos = charToCell(CL(io.value), p); curPos = cellPos; focusRef = {si,li,pos:cellPos}; caret(R,L,cellPos,after); paintSel(R); }
   R._mark = mark;   // 供 redrawRow / restoreFocus 在重建行后同步光标位置
 
   io.addEventListener("focus",()=>{ R.classList.add("active"); mark(io.selectionStart); });
@@ -271,13 +271,16 @@ function rowEl(sec,si,L,li){
     // 点在最后一格右边界之外（整句末尾的空白处）不触发定位，交互上更符合预期：
     // 词格填满了就是填满了，末尾空白不该还能把光标甩过去。
     if(best === cells.length-1 && e.clientX > bestRect.right) return;
-    setTimeout(()=>{ seek(best); },0);
+    const after = cells[best].classList.contains('filled');
+    setTimeout(()=>{
+      if(document.activeElement === io && !composing) seek(best + Number(after), after);
+    },0);
   });
 
   /* 把光标放到第 p 格（格子下标，不是字符下标）。若这句还没写到那儿，
      先用空格把前面的格子占住，否则浏览器会把光标钳回最后一个字之后——
      那样看到的光标位置就是假的。 */
-  function seek(p){
+  function seek(p, after){
     p = Math.max(0, Math.min(p, cap(L)));
     let clusters = CL(io.value);
     if(p > clusters.length){
@@ -287,7 +290,7 @@ function rowEl(sec,si,L,li){
     }
     const charPos = cellToChar(clusters, p);
     io.setSelectionRange(charPos,charPos);
-    mark(io.selectionStart);   // 以真实光标为准，绝不画一个骗人的光标
+    mark(io.selectionStart, after);   // 以真实光标为准，绝不画一个骗人的光标
   }
   R._seek = seek;
 
@@ -405,16 +408,18 @@ function paintAid(){
   });
 }
 
-function caret(R,L,pos){
+function caret(R,L,pos,after){
   const cells = R.querySelectorAll(".cell");
   cells.forEach(c=>c.classList.remove("caret","end"));
   R.querySelectorAll(".grp").forEach(g=>g.classList.remove("cur"));
   if(!cells.length) return;
-  const i = Math.min(pos, cells.length-1);
+  // 相同插入点可画在前一格右侧或下一格左侧；显式点击空格时优先落在空格内。
+  const right = pos > 0 && (after ?? cells[pos-1]?.classList.contains('filled'));
+  const i = Math.min(right ? pos-1 : pos, cells.length-1);
   cells[i].classList.add("caret");
-  if(pos >= cells.length) cells[i].classList.add("end");
+  if(right || pos >= cells.length) cells[i].classList.add("end");
   const grps = R.querySelectorAll(".grp");
-  const gi = groupAt(L, Math.min(pos, cells.length)).gi;
+  const gi = groupAt(L, i).gi;
   if(grps[gi]) grps[gi].classList.add("cur");
 }
 

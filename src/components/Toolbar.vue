@@ -35,6 +35,7 @@ function toggleAi() {
       <button class="menubtn" @click="toggleMenu($event, 'impMenu')">
         <span>{{ t('btnImpMenu') }}</span><Icon :node="ChevronDown" :size="13" class="car" /></button>
       <div class="menu" id="impMenu">
+        <button @click="openDialog('pour')">{{ t('pourTitle') }}</button>
         <button @click="onImpTxt('lyrics')">{{ t('impLyrics') }}</button>
         <button @click="onImpTxt('auto')">{{ t('btnImpTxt') }}</button>
         <button :data-tip="t('btnImpMidiTitle')" @click="onImpMidi">{{ t('btnImpMidi') }}</button>
