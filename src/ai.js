@@ -43,62 +43,71 @@ function aiSaveCfg(){
   try{ localStorage.setItem(AI_STORE_KEY, JSON.stringify(aiCfg)); }catch(e){}
 }
 
-function aiNormBase(url){
-  url = String(url || "").trim().replace(/\/+$/, "");
-  if(url && !/\/chat\/completions$/.test(url) && !/\/v\d+(\/|$)/.test(url)) url += "/v1";
-  return url;
+function aiEndpoint(input){
+  let url;
+  try{ url = new URL(input.trim()); }catch{ throw Error(t('aiBadUrl')); }
+  if(!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error(t('aiBadUrl'));
+  let path = url.pathname.replace(/\/+$/, '');
+  if(!/\/chat\/completions$/i.test(path)){
+    if(!/\/v\d+(?:beta\d*)?(?:\/|$)/i.test(path)) path += '/v1';
+    path += '/chat/completions';
+  }
+  url.pathname = path;
+  url.hash = '';
+  return url.href;
 }
 
-/* ---------- 与主程序共享的格子计数（index.html 里定义，这里只引用） ---------- */
-
-/* ---------- 请求 ---------- */
-function aiHeaders(){
-  return {
-    "Content-Type": "application/json",
-    "Authorization": "Bearer " + aiCfg.apiKey
-  };
+export function aiReady(){
+  return aiCfg.agreed === true && [aiCfg.baseUrl, aiCfg.apiKey, aiCfg.model].every(v => typeof v === 'string' && v.trim());
 }
 
 /* 用户主动停止时抛出的可识别错误 */
 function aiAbortedErr(){ const e = new Error(t("aiErrAborted")); e.aiAborted = true; return e; }
 
-async function aiChat(messages, opts){
+export async function aiChat(messages, opts){
   opts = opts || {};
-  const base = aiNormBase(aiCfg.baseUrl);
-  if(!base) throw new Error(t("aiErrNoBaseUrl"));
-  if(!aiCfg.apiKey) throw new Error(t("aiErrNoKey"));
-  const body = {
-    model: aiCfg.model,
-    messages,
-    temperature: opts.temperature !== undefined ? opts.temperature : aiCfg.temperature,
-    stream: false
-  };
-  const maxTok = opts.maxTokens || aiCfg.maxTokens;
-  if(maxTok) body.max_tokens = maxTok;
-  let resp;
+  if(!aiReady()) throw Error(t('aiToastNeedCfg'));
+  const url = aiEndpoint(aiCfg.baseUrl);
+  const model = aiCfg.model.trim();
+  const body = { model, messages, stream:false };
+  const limit = opts.maxTokens ?? aiCfg.maxTokens;
+  if(/^(?:o[134](?:-|$)|gpt-5(?:[.-]|$))/i.test(model)) body.max_completion_tokens = limit;
+  else {
+    body.temperature = opts.temperature ?? aiCfg.temperature;
+    body.max_tokens = limit;
+  }
+  const ctrl = new AbortController();
+  const cancel = () => ctrl.abort();
+  if(opts.signal?.aborted) throw aiAbortedErr();
+  opts.signal?.addEventListener('abort', cancel, {once:true});
+  const timer = setTimeout(cancel, opts.timeout ?? 120000);
+  let resp, raw;
   try{
-    resp = await fetch(base + "/chat/completions", {
-      method: "POST",
-      headers: aiHeaders(),
-      body: JSON.stringify(body),
-      signal: opts.signal
+    resp = await fetch(url, {
+      method:'POST', signal:ctrl.signal, body:JSON.stringify(body),
+      headers:{'Content-Type':'application/json', Authorization:'Bearer ' + aiCfg.apiKey.trim()}
     });
+    raw = await resp.text();
   }catch(e){
-    if(e && (e.name === "AbortError" || e.code === 20)) throw aiAbortedErr();
-    throw new Error(t("aiErrNetwork") + e.message);
+    if(opts.signal?.aborted) throw aiAbortedErr();
+    if(ctrl.signal.aborted) throw Error(t('aiTimeout'));
+    throw Error(t('aiErrNetwork', e.message));
+  }finally{
+    clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', cancel);
   }
-  if(!resp.ok){
-    let detail = "";
-    try{ const j = await resp.json(); detail = (j.error && (j.error.message || j.error.code)) || JSON.stringify(j).slice(0, 300); }
-    catch(e){ try{ detail = (await resp.text()).slice(0, 300); }catch(e2){} }
-    throw new Error(t("aiErrHttp", resp.status, detail));
+  if(opts.signal?.aborted) throw aiAbortedErr();
+  let data;
+  try{ data = JSON.parse(raw); }catch{}
+  if(!resp.ok || data?.error){
+    const detail = data?.error?.message || data?.message || raw || resp.statusText;
+    throw Error(t('aiErrHttp', resp.status, String(detail).replaceAll(aiCfg.apiKey.trim(), '***').slice(0,300)));
   }
-  const data = await resp.json();
-  const msg = data && data.choices && data.choices[0] && data.choices[0].message;
-  const text = msg && typeof msg.content === "string" ? msg.content
-    : (msg && Array.isArray(msg.content) ? msg.content.map(c => c.text || "").join("") : "");
-  if(!text) throw new Error(t("aiErrEmpty"));
-  return text;
+  if(!data) throw Error(t('aiCheckJson'));
+  const content = data.choices?.[0]?.message?.content;
+  const text = Array.isArray(content) ? content.map(c => c?.text || '').join('') : content;
+  if(typeof text !== 'string' || !text.trim()) throw Error(t('aiErrEmpty'));
+  return text.trim();
 }
 
 /* 从回复里抠 JSON（容错：剥 ```json 代码栅栏、截取第一个 { 到最后一个 }） */
@@ -130,7 +139,7 @@ function aiSongBrief(){
   return "《" + (state.title || t("untitled")) + "》\n" + secs;
 }
 
-function aiSystemPrompt(){
+function aiSystemPrompt(review = false){
   let p = "你是一位中文歌词创作助手，正在「词格酱」里按固定词格填词。词格就是作曲定好的旋律骨架："
     + "每句的格子数是死的，多一字少一字都不行；分句（用 / 分隔，如 2/2/3）是句内的停顿分组。"
     + "「□」表示这一格还空着，需要你填上；已经有字的格子原则上保留，除非用户要求改写。"
@@ -139,7 +148,7 @@ function aiSystemPrompt(){
     + "英文字母和数字也按字符数占格，不要把一个单词塞进一格。"
     + "\n2. 标点符号占格。如果一个停顿分组还剩最后一格且用户没要求标点，优先填字而不是标点。"
     + "\n3. 返回的 line 里，各分句之间用一个空格分隔，分句内部的字必须连写（内部不要加空格）。"
-    + "\n4. 输出必须是严格的 JSON：{\"line\":\"...\",\"note\":\"...\"}，不要输出 JSON 之外的任何文字。"
+    + (review ? '\n4. 只输出含 suggestions 数组的 JSON 对象。' : '\n4. 只输出 JSON：{"line":"...","note":"..."}。')
     + "\n\n创作要求：口语自然、能唱，避免生硬的书面腔；注意句与句之间的衔接和全曲意象的统一。";
   if(aiCfg.style.trim()) p += "\n\n用户的风格要求（必须遵守）：\n" + aiCfg.style.trim();
   return p;
@@ -160,6 +169,7 @@ function aiLineBrief(L){
 
 /* ---------- 本地校验：返回 null 表示通过，否则返回错误说明（喂回给 AI 重试） ---------- */
 function aiCheckFill(text, g){
+  if(typeof text !== 'string' || text.includes('□')) return t('aiCheckJson');
   const parts = String(text).trim().split(/\s+/).filter(Boolean);
   if(parts.length !== g.length)
     return t("aiCheckSegCount", parts.length, g.length);
@@ -200,8 +210,12 @@ function aiLinesInScope(){
   });
   return out;
 }
+function incomplete({L}){
+  const cells = CL(RT(L.t));
+  return cells.length < cap(L) || cells.slice(0,cap(L)).some(c => c === ' ' || c === '　' || c === '□');
+}
 function aiPendingLines(){
-  return aiLinesInScope().filter(x => CL(RT(x.L.t)).length < cap(x.L));
+  return aiLinesInScope().filter(incomplete);
 }
 
 /* ---------- 单句 AI 填词（含校验-重试循环） ---------- */
@@ -213,7 +227,7 @@ async function aiFillLine(sec, L, opts){
     { role: "user", content:
         "全曲词格与当前进度（□ 是空格，每句开头的 2/2/3 是分句格数）：\n\n" + aiSongBrief() +
         "\n\n现在只处理这一句（词格 " + L.g.join("/") + "）：\n" + aiLineBrief(L) +
-        "\n\n请把这一句的空格 □ 填上。全句已填满、或你判断现有文字已经足够好时，可以原样返回（不要硬改）。" +
+        (opts.rewrite ? "\n\n请在保持原词格的前提下重写这句。" : "\n\n请填满本句所有 □，保留已有文字。") +
         "\nnote 里用一句话说明你的填写思路。" }
   ];
   let lastErr = "";
@@ -225,12 +239,12 @@ async function aiFillLine(sec, L, opts){
     let j;
     try{ j = aiParseJson(raw); }
     catch(e){ lastErr = t("aiCheckJson"); continue; }
-    const line = typeof j.line === "string" ? j.line : (typeof j === "string" ? j : "");
+    const line = typeof j?.line === "string" ? j.line : (typeof j === "string" ? j : "");
     const chk = aiCheckFill(line, L.g);
     if(chk === null){ return { text: line, note: typeof j.note === "string" ? j.note : "" }; }
     lastErr = chk;
   }
-  throw new Error(t("aiErrNotFit", AI_MAX_RETRY + 1, lastErr));
+  throw Object.assign(Error(t("aiErrNotFit", AI_MAX_RETRY + 1, lastErr)), {fitError:true});
 }
 
 let aiTestCtrl = null;       // 测试连接的独立中止器
@@ -249,6 +263,7 @@ function aiSetProgress(done, total, msg){
   aiUi.done = done; aiUi.total = total; aiUi.msg = msg || "";
 }
 function aiStop(){
+  if(aiTestCtrl) aiTestCtrl.abort();
   if(!aiUi.busy || !aiAbort || aiAbort.cancelled) return;
   aiAbort.cancelled = true;
   try{ aiAbort.ctrl.abort(); }catch(e){}
@@ -264,15 +279,20 @@ function aiSameLine(si, li, before){
 }
 
 async function aiRunAll(mode){
-  if(aiUi.busy) return;
-  if(!aiNormBase(aiCfg.baseUrl) || !aiCfg.apiKey || !aiCfg.model){
+  if(aiUi.busy || aiUi.testing) return;
+  if(!aiReady()){
     aiOpenPanel();
     toast(t("aiToastNeedCfg"));
     return;
   }
+  const revision = ui.projectRev;
   const scopeLines = aiLinesInScope();
-  const todo = mode === "fill" ? scopeLines.filter(x => CL(RT(x.L.t)).length < cap(x.L)) : scopeLines;
-  if(mode === "fill" && !todo.length && !await ask(t("aiConfirmAllFilled"))) return;
+  const todo = mode === "fill" ? scopeLines.filter(incomplete) : scopeLines;
+  const rewrite = mode === 'fill' && !todo.length;
+  if(rewrite){
+    if(!await ask(t('aiConfirmAllFilled')) || revision !== ui.projectRev || aiUi.busy || aiUi.testing) return;
+    todo.push(...scopeLines);
+  }
 
   aiSaveCfg();
   aiAbort = { cancelled: false, ctrl: new AbortController() };
@@ -281,23 +301,26 @@ async function aiRunAll(mode){
   aiUi.done = 0; aiUi.total = mode === "fill" ? todo.length : Math.max(todo.length, 1);
   aiSetProgress(0, aiUi.total, mode === "fill" ? t("aiWorkingFill") : t("aiWorkingCheck"));
   const startedAt = Date.now();
+  let failure = "";
   let ok = 0, skip = 0, stopped = false, notes = [];
   try{
     if(mode === "fill"){
       for(const item of todo){
-        if(aiAbort.cancelled){ stopped = true; break; }
+        if(aiAbort.cancelled || ui.projectRev !== revision){ stopped = true; break; }
         aiSetProgress(aiUi.done, aiUi.total, t("aiProgress", item.si + 1, item.li + 1));
         try{
           const before = JSON.stringify(item.L);
-          const r = await aiFillLine(item.sec, item.L, { signal });
-          if(aiAbort.cancelled){ stopped = true; break; }
+          const r = await aiFillLine(item.sec, item.L, { signal, rewrite });
+          if(aiAbort.cancelled || ui.projectRev !== revision){ stopped = true; break; }
           const L = aiSameLine(item.si, item.li, before);
           if(!L){ skip++; aiUi.done++; continue; }
           aiApplyLineText(L, r.text);
+          save();
           if(r.note) notes.push(t("aiNoteLine", item.si + 1, item.li + 1) + " " + r.note);
           ok++;
         }catch(e){
           if(e.aiAborted){ stopped = true; break; }
+          if(!e.fitError) throw e;
           skip++;
           notes.push(t("aiNoteLine", item.si + 1, item.li + 1) + " " + t("aiSkipFail", e.message));
         }
@@ -308,7 +331,7 @@ async function aiRunAll(mode){
       /* 检查/润色：整首一起交给 AI 审，返回逐句建议，逐句本地校验后才采用 */
       const scopeSi = aiScopeIndex();
       const messages = [
-        { role: "system", content: aiSystemPrompt() },
+        { role: "system", content: aiSystemPrompt(true) },
         { role: "user", content:
             "这是当前的歌词工程（每句开头是分句格数，□ 是空格）：\n\n" + aiSongBrief() +
             (scopeSi !== null ? t("aiScopeHintSec", scopeSi + 1, state.sections[scopeSi].name) : "") +
@@ -322,12 +345,14 @@ async function aiRunAll(mode){
       let j;
       try{ j = aiParseJson(raw); }
       catch(e){ throw new Error(t("aiCheckJson")); }
-      const sug = Array.isArray(j.suggestions) ? j.suggestions : [];
+      if(!Array.isArray(j?.suggestions)) throw Error(t('aiCheckJson'));
+      const sug = j.suggestions;
       aiUi.total = Math.max(sug.length, 1);
       for(let i = 0; i < sug.length; i++){
         const s = sug[i];
-        if(aiAbort.cancelled){ stopped = true; break; }
+        if(aiAbort.cancelled || ui.projectRev !== revision){ stopped = true; break; }
         aiSetProgress(i, sug.length, t("aiProg", i, sug.length));
+        if(!s || !Number.isSafeInteger(+s.sec) || !Number.isSafeInteger(+s.line) || +s.sec < 1 || +s.sec > state.sections.length || +s.line < 1 || +s.line > state.sections[s.sec-1].lines.length){ skip++; continue; }
         const sec = state.sections[(s.sec | 0) - 1];
         const L = sec && sec.lines[(s.line | 0) - 1];
         if(!L) continue;
@@ -343,16 +368,17 @@ async function aiRunAll(mode){
     }
   }catch(e){
     if(e.aiAborted) stopped = true;
-    else toast(t("aiToastFail", e.message));
+    else failure = t("aiToastFail", e.message);
   }finally{
     aiAbort = null;
     aiSetBusy(false);
     repaint();
     const secs = ((Date.now() - startedAt) / 1000).toFixed(1);
     let summary;
-    if(stopped) summary = t("aiDoneStopped", ok, skip, secs);
+    if(failure) summary = failure;
+    else if(stopped) summary = t("aiDoneStopped", ok, skip, secs);
     else summary = mode === "fill" ? t("aiDoneFill", ok, skip, secs) : t("aiDoneCheck", ok, skip, secs);
-    aiSetProgress(aiUi.done, aiUi.total, summary);
+    aiSetProgress(stopped || failure ? aiUi.done : aiUi.total, aiUi.total, summary);
     if(notes.length){
       aiLog(summary + "\n" + notes.join("\n"));
       toast(t("aiToastSeeLog"));
@@ -366,8 +392,8 @@ async function aiRunAll(mode){
 
 /* ---------- 测试连接 ---------- */
 async function aiTest(){
-  if(aiUi.busy) return;
-  if(!aiNormBase(aiCfg.baseUrl) || !aiCfg.apiKey || !aiCfg.model){
+  if(aiUi.busy || aiUi.testing) return;
+  if(!aiReady()){
     aiOpenPanel();
     toast(t("aiToastNeedCfg"));
     return;
@@ -375,7 +401,7 @@ async function aiTest(){
   aiUi.testing = true;
   aiTestCtrl = new AbortController();
   try{
-    const r = await aiChat([{ role: "user", content: "请只回复两个字：正常" }], { temperature: 0, maxTokens: 16, signal: aiTestCtrl.signal });
+    const r = await aiChat([{ role: "user", content: "请只回复两个字：正常" }], { temperature: 0, maxTokens: Math.min(512,aiCfg.maxTokens), timeout:30000, signal: aiTestCtrl.signal });
     const reply = String(r).trim().slice(0, 60);
     aiLog(t("aiToastTestOk", reply)); toast(t("aiToastTestOk", reply));
   }catch(e){
@@ -394,8 +420,6 @@ function aiLog(msg){
   if(aiUi.log.length > 40) aiUi.log.length = 40;
 }
 function aiOpenPanel(){ aiUi.shown = true; }
-/* 运行中允许关面板：每句填完即已写入工程，不会丢；顶栏按钮亮着运行指示灯，
-   随时点开回来看进度或停止——比把用户锁在面板上更合理。 */
 function aiClosePanel(){ if(!aiUi.busy) aiUi.shown = false; }
 
 export { aiCfg, aiUi, aiOpenPanel, aiClosePanel, aiRunAll, aiTest, aiStop, aiPendingLines, aiSaveCfg };

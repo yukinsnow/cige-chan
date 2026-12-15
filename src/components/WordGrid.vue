@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, watch } from 'vue';
-import { state, ui, newLine, norm, normAll, breakLine } from '../core/state.js';
+import { LIMIT, state, ui, newLine, norm, normAll, breakLine } from '../core/state.js';
 import { cap, RT, CL, charToCell, cellToChar } from '../core/clusters.js';
 import { parseGroups } from '../core/txt.js';
 import { ready as aidReady, pz, pzAmbig, rhymeName, tailChar, rhymeSlots } from '../core/rhyme.js';
@@ -30,6 +30,18 @@ function plainInput(cls){
 }
 
 /* ================= render ================= */
+function fits(groups, addedLines = 0, addedSections = 0, removed = 0){
+  let lines = addedLines, cells = -removed;
+  for(const sec of state.sections){
+    lines += sec.lines.length;
+    for(const L of sec.lines) cells += cap(L);
+  }
+  for(const n of groups) cells += n;
+  if(state.sections.length + addedSections <= LIMIT.sections && lines <= LIMIT.lines &&
+     cells <= LIMIT.cells && groups.every(n => n <= LIMIT.group)) return true;
+  toast(t('editLimit'));
+  return false;
+}
 function render(){
   // 旧 input 拔掉后收不到 compositionend 不清的话 AI 会以为一直在选词
   composing = ui.composing = false;
@@ -47,9 +59,9 @@ function render(){
     const st = el("div","sectools");
     st.appendChild(btn(ArrowUp,t("secUp"),()=>moveSec(si,-1)));
     st.appendChild(btn(ArrowDown,t("secDown"),()=>moveSec(si,1)));
-    st.appendChild(btn(Copy,t("secDup"),()=>{ state.sections.splice(si+1,0,JSON.parse(JSON.stringify(sec))); render(); }));
-    st.appendChild(btn(t("secAdd"),t("secAddTitle"),()=>{ state.sections.splice(si+1,0,{name:t("newSectionName"),lines:[newLine()]}); render(); }));
-    st.appendChild(btn(X,t("secDel"),async ()=>{ if(await ask(t("confirmDeleteSec",sec.name))){ state.sections.splice(si,1); render(); } }));
+    st.appendChild(btn(Copy,t("secDup"),()=>{ if(!fits(sec.lines.flatMap(L=>L.g),sec.lines.length,1)) return; state.sections.splice(si+1,0,JSON.parse(JSON.stringify(sec))); render(); }));
+    st.appendChild(btn(t("secAdd"),t("secAddTitle"),()=>{ if(!fits([7],1,1)) return; state.sections.splice(si+1,0,{name:t("newSectionName"),lines:[newLine()]}); render(); }));
+    st.appendChild(btn(X,t("secDel"),async ()=>{ if(await ask(t("confirmDeleteSec",sec.name))){ state.sections.splice(si,1); if(!state.sections.length) state.sections.push({name:t("newSectionName"),lines:[newLine()]}); render(); } }));
     head.appendChild(st);
     S.appendChild(head);
 
@@ -57,6 +69,7 @@ function render(){
 
     const add = el("button","addline"); add.textContent = t("addLine");
     add.onclick = ()=>{ const last = sec.lines[sec.lines.length-1];
+      if(!fits(last ? last.g : [7],1)) return;
       sec.lines.push(newLine(last ? last.g : [7]));
       focusRef = {si, li:sec.lines.length-1, pos:0}; render(); };
     S.appendChild(add);
@@ -64,7 +77,7 @@ function render(){
   });
 
   const addSec = el("button","addline"); addSec.textContent = t("addSection"); addSec.style.marginLeft = "0";
-  addSec.onclick = ()=>{ state.sections.push({name:t("newSectionName"),lines:[newLine()]}); render(); };
+  addSec.onclick = ()=>{ if(!fits([7],1,1)) return; state.sections.push({name:t("newSectionName"),lines:[newLine()]}); render(); };
   doc.appendChild(addSec);
 
   restoreFocus(); save();
@@ -116,7 +129,7 @@ function rowEl(sec,si,L,li){
   tools.appendChild(btn(ArrowRight,t("rowShiftRightTitle"),()=>{
     const blocked = shiftLine(L,1); if(blocked){ toast(blocked); return; }
     redrawRow(si,li,Math.min(curPos+1,cap(L))); }));
-  tools.appendChild(btn(Copy,t("rowDupTitle"),()=>{ sec.lines.splice(li+1,0,newLine(L.g)); focusRef={si,li:li+1,pos:0}; render(); }));
+  tools.appendChild(btn(Copy,t("rowDupTitle"),()=>{ if(!fits(L.g,1)) return; sec.lines.splice(li+1,0,newLine(L.g)); focusRef={si,li:li+1,pos:0}; render(); }));
   tools.appendChild(btn(X,t("rowDelTitle"),async ()=>{
     if(hasContent(L) && !await ask(t("confirmDeleteLine"))) return;
     sec.lines.splice(li,1); if(!sec.lines.length) sec.lines.push(newLine()); focusRef={si,li:Math.max(0,li-1),pos:0}; render(); }));
@@ -448,7 +461,7 @@ function groupAt(L,pos){
 /* 在光标所在的分句里加 / 减一格 */
 function chg(L,d,pos){
   const {gi} = groupAt(L, Math.max(0,pos|0));
-  if(d > 0) L.g[gi]++;
+  if(d > 0){ if(fits([L.g[gi]+1],0,0,L.g[gi])) L.g[gi]++; }
   else if(L.g[gi] > 1) L.g[gi]--;
   else if(L.g.length > 1) L.g.splice(gi,1);
 }
@@ -458,8 +471,8 @@ function splitAt(L,pos){
   const {gi,off} = groupAt(L, Math.max(0,pos|0));
   const n = L.g[gi];
   if(off > 0 && off < n){ L.g.splice(gi,1,off,n-off); return t("toastSplitDone"); }
-  if(off === 0 && gi > 0){ L.g.splice(gi-1,2,L.g[gi-1]+n); return t("toastMergedPrev"); }
-  if(off >= n && gi < L.g.length-1){ L.g.splice(gi,2,n+L.g[gi+1]); return t("toastMergedNext"); }
+  if(off === 0 && gi > 0){ if(!fits([L.g[gi-1]+n],0,0,L.g[gi-1]+n)) return null; L.g.splice(gi-1,2,L.g[gi-1]+n); return t("toastMergedPrev"); }
+  if(off >= n && gi < L.g.length-1){ if(!fits([n+L.g[gi+1]],0,0,n+L.g[gi+1])) return null; L.g.splice(gi,2,n+L.g[gi+1]); return t("toastMergedNext"); }
   return null;
 }
 
@@ -472,7 +485,7 @@ async function openBreak(sec,si,L,li){
   const cuts = await askBreak(L.g, cells);
   if(!cuts || !cuts.length) return;
   const parts = breakLine(L, cuts);
-  if(!parts) return;
+  if(!parts || !fits([], parts.length-1)) return;
   sec.lines.splice(li, 1, ...parts.map(norm));
   focusRef = {si, li, pos:0};
   render(); save();
@@ -549,7 +562,7 @@ function editPattern(pat,L){
   pat.replaceWith(inp); inp.focus(); inp.select();
   let done = false;
   const commit = ok=>{ if(done) return; done = true;
-    if(ok){ const g = parseGroups(inp.value); if(g) L.g = g; }
+    if(ok){ const g = parseGroups(inp.value); if(g && fits(g,0,0,cap(L))) L.g = g; }
     focusRef = null; render(); };
   inp.onkeydown = e=>{ if(imeKey(e)) return; if(e.key === "Enter"){ e.preventDefault(); commit(true); } if(e.key === "Escape") commit(false); };
   inp.onblur = ()=>commit(true);

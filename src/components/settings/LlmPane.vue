@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
-import { aiCfg, aiUi, aiTest, aiSaveCfg } from '../../ai.js';
+import { aiCfg, aiUi, aiStop, aiTest, aiSaveCfg } from '../../ai.js';
 import Icon from '../Icon.vue';
 import { Check, ShieldCheck } from 'lucide';
 
@@ -32,32 +32,33 @@ const revoke = () => { aiCfg.agreed = false; aiSaveCfg(); };
 
   <template v-else>
     <p class="agreed"><Icon :node="ShieldCheck" :size="14" /> {{ t('setAgreed') }}
-      <button class="linkbtn" @click="revoke">{{ t('setRevoke') }}</button></p>
+      <button class="linkbtn" :disabled="aiUi.busy || aiUi.testing" @click="revoke">{{ t('setRevoke') }}</button></p>
 
     <div class="airow"><label>{{ t('aiUrlLabel') }}</label>
-      <input type="text" v-model="baseUrl" :disabled="aiUi.busy"
+      <input type="text" v-model="baseUrl" :disabled="aiUi.busy || aiUi.testing"
              placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off">
       <span class="aihint">{{ t('aiUrlHint') }}</span></div>
     <div class="airow"><label>{{ t('aiKeyLabel') }}</label>
-      <input type="password" v-model="apiKey" :disabled="aiUi.busy"
+      <input type="password" v-model="apiKey" :disabled="aiUi.busy || aiUi.testing"
              placeholder="sk-…" spellcheck="false" autocomplete="off">
       <span class="aihint">{{ t('aiKeyHint') }}</span></div>
     <div class="airow"><label>{{ t('aiModelLabel') }}</label>
-      <input type="text" v-model="model" :disabled="aiUi.busy"
+      <input type="text" v-model="model" :disabled="aiUi.busy || aiUi.testing"
              placeholder="gpt-4o-mini / deepseek-chat / …" spellcheck="false" autocomplete="off">
       <span class="aihint">{{ t('aiModelHint') }}</span></div>
 
     <h4>{{ t('aiAdvH4') }}</h4>
     <div class="airow aiadv"><label>{{ t('aiMaxTokensLabel') }}</label>
-      <input type="range" min="500" max="8000" step="100" v-model="maxTokens" :disabled="aiUi.busy">
+      <input type="range" min="500" max="8000" step="100" v-model="maxTokens" :disabled="aiUi.busy || aiUi.testing">
       <b>{{ maxTokens }}</b></div>
     <div class="airow aiadv"><label>{{ t('aiTemperatureLabel') }}</label>
-      <input type="range" min="0" max="2" step="0.1" v-model="temperature" :disabled="aiUi.busy">
+      <input type="range" min="0" max="2" step="0.1" v-model="temperature" :disabled="aiUi.busy || aiUi.testing">
       <b>{{ Number(temperature).toFixed(1) }}</b></div>
 
     <div class="bgrow" style="margin-top:16px">
-      <button :disabled="aiUi.testing || aiUi.busy" @click="aiTest">
-        {{ aiUi.testing ? t('aiTesting') : t('aiTestBtn') }}</button>
+      <button v-if="aiUi.testing" @click="aiStop">{{ t('aiStop') }}</button>
+      <button v-else :disabled="aiUi.busy" @click="aiTest">
+        {{ t('aiTestBtn') }}</button>
     </div>
   </template>
 </template>

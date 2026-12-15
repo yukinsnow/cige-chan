@@ -1,4 +1,10 @@
 {
+  "exportOverflow": "第 {0} 段第 {1} 句超出 {2} 格，請先整理",
+  "editLimit": "已達段落、行數或詞格上限",
+  "impLyrics": "匯入歌詞 TXT",
+  "badDraft": "存檔異常，已保留原始資料，請先另存工程",
+  "aiBadUrl": "請填寫完整的 HTTP 或 HTTPS 介面網址",
+  "aiTimeout": "介面回應逾時，請檢查網路和模型",
   "_name": "繁體中文",
   "_locale": "zh-TW",
   "_order": 2,

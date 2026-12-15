@@ -1,4 +1,10 @@
 {
+  "exportOverflow": "第 {0} 段第 {1} 句溢出 {2} 格，请先整理溢出",
+  "editLimit": "已达到工程段落、行数或词格上限",
+  "impLyrics": "导入歌词 TXT",
+  "badDraft": "存档异常，已保留原始数据，请先另存工程",
+  "aiBadUrl": "请填写完整的 HTTP 或 HTTPS 接口地址",
+  "aiTimeout": "接口响应超时，请检查网络和模型",
   "_name": "中文",
   "_locale": "zh-CN",
   "_order": 1,

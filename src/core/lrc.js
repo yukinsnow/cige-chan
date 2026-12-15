@@ -1,4 +1,4 @@
-import { state } from './state.js';
+import { state, overflowAt } from './state.js';
 import { cap, CL, RT } from './clusters.js';
 
 // 一首曲子可以变速多次 所以不能拿单一 BPM 直接乘 要按变速点分段累加
@@ -32,9 +32,9 @@ export function tickToSec(parsed) {
 }
 
 const stamp = sec => {
-  const s = Math.max(0, sec);
-  const m = Math.floor(s / 60);
-  return String(m).padStart(2, '0') + ':' + (s - m * 60).toFixed(2).padStart(5, '0');
+  const cs = Math.round(Math.max(0, sec) * 100);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(Math.floor(cs / 6000))}:${pad(Math.floor(cs / 100) % 60)}.${pad(cs % 100)}`;
 };
 
 // 格数算法必须跟 flattenChars 一致 否则时间数组的下标对不上格子
@@ -66,6 +66,8 @@ function joinSub(text, g) {
 // times 是每格一个开始秒数 MIDI 和 .svp 都能算出来 这里不关心来源
 export function buildLrc(times, opts = {}) {
   const { offset = 0, word = false } = opts;
+  const at = overflowAt();
+  if(at) return { error:'overflow', at };
   const list = rows();
   const total = list.reduce((a, r) => a + r.cells, 0);
   if (total !== times.length) return { error: 'count', want: total, got: times.length };

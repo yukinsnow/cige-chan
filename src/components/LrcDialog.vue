@@ -43,6 +43,7 @@ const built = computed(() => {
 const preview = computed(() => {
   const b = built.value;
   if (b.error === 'none') return t('lrcNeedTiming');
+  if (b.error === 'overflow') return t('exportOverflow', ...b.at);
   if (b.error === 'count') return t('lrcMismatch', b.want, b.got);
   return b.text.split('\n').slice(0, 8).join('\n');
 });

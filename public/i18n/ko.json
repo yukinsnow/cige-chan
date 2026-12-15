@@ -1,4 +1,10 @@
 {
+  "exportOverflow": "{0}절 {1}행이 {2}칸 초과되었습니다. 먼저 정리하세요",
+  "editLimit": "구간, 행 또는 칸 수 제한에 도달했습니다",
+  "impLyrics": "가사 TXT 가져오기",
+  "badDraft": "저장 데이터 오류입니다. 원본을 보존했습니다. 다른 이름으로 저장하세요",
+  "aiBadUrl": "HTTP 또는 HTTPS 주소를 입력하세요",
+  "aiTimeout": "응답 시간이 초과되었습니다. 네트워크와 모델을 확인하세요",
   "_name": "한국어",
   "_locale": "ko-KR",
   "_order": 4,

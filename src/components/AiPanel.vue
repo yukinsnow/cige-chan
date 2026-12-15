@@ -2,7 +2,7 @@
 import { computed, watch } from 'vue';
 import { state } from '../core/state.js';
 import { t } from '../i18n/index.js';
-import { aiCfg, aiUi, aiClosePanel, aiRunAll, aiStop, aiPendingLines, aiSaveCfg } from '../ai.js';
+import { aiCfg, aiUi, aiReady, aiClosePanel, aiRunAll, aiStop, aiPendingLines, aiSaveCfg } from '../ai.js';
 import { ui } from '../core/state.js';
 import { openDialog } from '../ui/dialogs.js';
 
@@ -34,7 +34,7 @@ const pending = computed(() => {
   const n = aiPendingLines().length;
   return n ? t('aiPending', n) : t('aiPendingNone');
 });
-const ready = computed(() => !!(aiCfg.agreed && aiCfg.baseUrl && aiCfg.apiKey && aiCfg.model));
+const ready = computed(aiReady);
 const pct = computed(() => aiUi.total > 0 ? Math.round(aiUi.done / aiUi.total * 100) : 0);
 const progText = computed(() => aiUi.msg || t('aiProg', aiUi.done, aiUi.total));
 
@@ -79,11 +79,11 @@ watch(scopes, list => {
       </div>
 
       <div class="cfoot aibtns">
-        <button class="cclose" :data-tip="t('setLlm')" style="margin-right:auto" @click="openLlm">
+        <button class="cclose" :data-tip="t('setLlm')" style="margin-right:auto" :disabled="aiUi.busy" @click="openLlm">
           <Icon :node="Settings" :size="15" /></button>
         <template v-if="!aiUi.busy">
-          <button class="pri" :disabled="!ready" @click="aiRunAll('fill')">{{ t('aiGo') }}</button>
-          <button :disabled="!ready" @click="aiRunAll('check')">{{ t('aiCheckBtn') }}</button>
+          <button class="pri" :disabled="!ready || aiUi.testing" @click="aiRunAll('fill')">{{ t('aiGo') }}</button>
+          <button :disabled="!ready || aiUi.testing" @click="aiRunAll('check')">{{ t('aiCheckBtn') }}</button>
         </template>
         <button v-else class="stop" @click="aiStop">
           {{ aiUi.stopping ? t('aiStopping') : t('aiStop') }}</button>

@@ -19,13 +19,13 @@ import { initAid } from './ui/aid.js';
 import { bindExternalLinks } from './platform/link.js';
 import { applyAccent, applyBg, loadBgImage } from './core/theme.js';
 import { pick } from './platform/open.js';
-import { aiClosePanel } from './ai.js';
+import { aiStop, aiClosePanel } from './ai.js';
 import { save, flushSave, load, checkpoint, recovery } from './core/persist.js';
 import { cap, RT, CL } from './core/clusters.js';
-import { SAMPLE, state, ui, newLine, norm, normAll, validSections, redraw } from './core/state.js';
+import { resetProjectSession, overflowAt, reflowSections, SAMPLE, state, ui, newLine, norm, normAll, validSections, redraw } from './core/state.js';
 import { I18N, t, LOCALE, loadLocales } from './i18n/index.js';
 import { parseTxt, patTxt } from './core/txt.js';
-import { MIDI_KS, parseMidiFile, collectNoteOns, midiNotesToSections, keyswitchTrackIndices, stripKeyswitch, serializeTrack, serializeMidiFile } from './core/midi.js';
+import { lyricMidi, MIDI_KS, parseMidiFile, collectNoteOns, midiNotesToSections, keyswitchTrackIndices, stripKeyswitch, serializeTrack, serializeMidiFile } from './core/midi.js';
 
 /* ================= 以下为原 src/ai.js，逐字搬入 ================= */
 
@@ -36,10 +36,12 @@ function replaceWith(secs){
   try{ secs = validSections(secs); }catch(e){ toast(t("toastInvalidProject")); return null; }
   try{ checkpoint(); }catch(e){ toast(t("autosaveUnavailable")); return null; }
   midiImport = null;
+  aiStop();
+  resetProjectSession();
   return secs;
 }
-function applyTxt(text){
-  let { title, secs } = parseTxt(text);
+function applyTxt(text, mode){
+  let { title, secs } = parseTxt(text, mode);
   if(!secs.length){ toast(t("toastNoParse")); return; }
   if(!(secs = replaceWith(secs))) return;
   if(title) state.title = title;
@@ -126,28 +128,11 @@ function flattenChars(){
 function buildLyricMidi(){
   const mismatch = midiMismatch();
   if(mismatch) return { error: mismatch };
-  const { parsed, notes } = midiImport;
-  const chars = flattenChars();
-  const sungCount = notes.filter(n => MIDI_KS[n.note] === undefined).length;
-  if(chars.length !== sungCount) return { error: t("toastInternalCountMismatch") };
-
-  const ks = new Set(keyswitchTrackIndices(parsed));
-  const enc = new TextEncoder();
-  const trackBytesList = parsed.tracks.map((trk,i)=>{
-    if(!ks.has(i)) return trk.raw;
-    const cleaned = stripKeyswitch(trk.events);
-    const withLyrics = [];
-    let ci = 0;
-    for(const e of cleaned){
-      if(e.kind === "channel" && (e.status & 0xF0) === 0x90 && e.data[1] > 0){
-        withLyrics.push({tick: e.tick, kind:"meta", metaType:0x05, data: Array.from(enc.encode(chars[ci++] || ""))});
-      }
-      withLyrics.push(e);
-    }
-    withLyrics.sort((x,y)=>x.tick-y.tick);   // 稳定排序：同一 tick 上歌词事件仍排在它对应的 note-on 前面
-    return serializeTrack(withLyrics);
-  });
-  return { bytes: serializeMidiFile(parsed, trackBytesList) };
+  const { parsed } = midiImport;
+  const at = overflowAt();
+  if(at) return { error: t('exportOverflow', ...at) };
+  const bytes = lyricMidi(parsed, flattenChars());
+  return bytes ? { bytes } : { error: t('toastInternalCountMismatch') };
 }
 
 function applyJson(text){
@@ -232,29 +217,31 @@ function isSvp(name, text){
   try{ return Array.isArray(parseSvp(text).tracks); }catch(e){ return false; }
 }
 /* 按文件名或内容自动判断是工程还是词格 */
-function applyText(name, text){
+function applyText(name, text, mode = 'auto'){
   if(isSvp(name, text)) applySvp(text);
   // 只读时间轴却选了歌词文件 照常导入会把整篇换掉
   else if(timingOnly){ timingOnly = false; toast(t("toastTimingNeedsMelody")); }
   else if(/\.json$/i.test(name || "") || /^\s*\{/.test(text)) applyJson(text);
-  else applyTxt(text);
+  else applyTxt(text, mode);
 }
-function readFile(f){
+let textMode = 'auto';
+function readFile(f, mode){
   if(/^image\//.test(f.type || "") || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name)){ loadBgImage(f); return; }
   const r = new FileReader();
-  r.onload = ()=>applyText(f.name, String(r.result));
+  r.onload = ()=>applyText(f.name, String(r.result), mode);
   r.readAsText(f,"utf-8");
 }
 
 
 /* 打开文件：桌面版走系统原生对话框，浏览器里退回 <input type=file> */
 async function openText(kind){
+  textMode = kind === 'lyrics' ? 'lyrics' : 'auto';
   if(TAURI){
     try{
       const r = await TAURI.core.invoke("open_text", kind === "json"
         ? {filterName:t("dlgFilterProject"), exts:["json"]}
         : {filterName:t("dlgFilterLyricsPattern"), exts:["txt","md","svp"]});
-      if(r) applyText(r.name, r.contents);
+      if(r) applyText(r.name, r.contents, textMode);
       else timingOnly = false;
     }catch(e){ timingOnly = false; toast(t("toastOpenFail", e)); }
     return;
@@ -275,7 +262,7 @@ async function openMidi(){
   }
   const f = $("#filemidi"); f.value = ""; f.click();
 }
-$("#file").onchange = e=>{ const f = e.target.files[0]; if(f) readFile(f); };
+$("#file").onchange = e=>{ const f = e.target.files[0]; if(f) readFile(f, textMode); };
 $("#filemidi").onchange = e=>{
   const f = e.target.files[0]; if(!f) return;
   const r = new FileReader();
@@ -312,17 +299,10 @@ async function newProject(){ if(!await ask(t("confirmNew"))) return;
   state.title = t("untitled"); state.sections = secs; redraw(); }
 addEventListener("keydown",e=>{ if(e.key === "Escape" && !imeKey(e)){ closeDialog(); aiClosePanel(); closeAllMenus(); } });
 function reflow(){
-  let moved = 0;
-  for(const sec of state.sections){
-    for(let i=0;i<sec.lines.length;i++){
-      const L = sec.lines[i], C = cap(L), chars = [...RT(L.t)];
-      if(chars.length > C){
-        const over = chars.slice(C).join(""); L.t = RT(chars.slice(0,C).join("")); moved += over.length;
-        if(i+1 < sec.lines.length) sec.lines[i+1].t = over + sec.lines[i+1].t.replace(/^ +/,"");
-        else { const nl = newLine([over.length]); nl.t = over; sec.lines.push(nl); }
-      }
-    }
-  }
+  let result;
+  try{ result = reflowSections(state.sections); }catch{ toast(t('editLimit')); return; }
+  const { sections, moved } = result;
+  if(moved) state.sections = sections;
   redraw(); toast(moved ? t("toastReflowed", moved) : t("toastNoOverflow"));
 }
 
@@ -419,7 +399,7 @@ async function boot(){
 
   createApp(App, {
     onNew: newProject, onRecover: recoverProject, onOpenProj: ()=>openText("json"), onSaveProj: expProj,
-    onImpTxt: ()=>{ timingOnly = false; openText("txt"); },
+    onImpTxt: mode=>{ timingOnly = false; openText(mode); },
     onImpMidi: ()=>{ timingOnly = false; openMidi(); },
     onImpSvp: ()=>{ timingOnly = false; openText("svp"); },
     onExpPat: expPat, onExpMidiClean: expMidiClean, onExpMidiLyr: expMidiLyr,
@@ -432,7 +412,8 @@ async function boot(){
   setCell(state.cell);
   initSliders();
   initAid().then(on => { if(on) redraw(); });
-  maybeStartTour();
+  if(ui.badDraft) toast(t('badDraft'));
+  else maybeStartTour();
 }
 boot().catch(e => {
   // 文案取不回来整个界面就是空的 至少说清是怎么回事

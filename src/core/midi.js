@@ -70,13 +70,41 @@ function parseMidiFile(buf){
 /* 把所有音轨的 note-on（velocity>0）事件合并、按 tick 排序，返回
    [{tick, note}, ...]（这里也包含 keyswitch 本身，识别哪个是 keyswitch
    由调用方按音高判断）。 */
-function collectNoteOns(parsed){
+function noteEvents(parsed){
   const notes = [];
   for(const trk of parsed.tracks) for(const e of trk.events)
     if(e.kind === "channel" && (e.status & 0xF0) === 0x90 && e.data[1] > 0)
-      notes.push({tick: e.tick, note: e.data[0]});
+      notes.push(e);
   notes.sort((a,b)=>a.tick-b.tick);
   return notes;
+}
+
+function collectNoteOns(parsed){
+  return noteEvents(parsed).map(e => ({tick:e.tick, note:e.data[0]}));
+}
+
+export function lyricMidi(parsed, chars){
+  const sung = noteEvents(parsed).filter(e => MIDI_KS[e.data[0]] === undefined);
+  if(sung.length !== chars.length) return null;
+  // 同 tick 也按导入时的轨道和事件顺序配字
+  const lyrics = new Map(sung.map((event,i) => [event, chars[i]]));
+  const enc = new TextEncoder();
+  let written = 0;
+  const tracks = parsed.tracks.map(trk => {
+    const cleaned = stripKeyswitch(trk.events);
+    if(!cleaned.some(e => lyrics.has(e))) return cleaned.length === trk.events.length ? trk.raw : serializeTrack(cleaned);
+    const out = [];
+    for(const e of cleaned){
+      if(e.kind === 'meta' && e.metaType === 5) continue;
+      if(lyrics.has(e)){
+        out.push({tick:e.tick, kind:'meta', metaType:5, data:enc.encode(lyrics.get(e))});
+        written++;
+      }
+      out.push(e);
+    }
+    return serializeTrack(out);
+  });
+  return written === chars.length ? serializeMidiFile(parsed, tracks) : null;
 }
 
 /* 把按时间排好序的 note 事件切成 段落 → 句 → 分句：

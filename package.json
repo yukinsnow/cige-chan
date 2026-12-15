@@ -1,14 +1,14 @@
 {
   "name": "cige-chan",
   "private": true,
-  "version": "3.0.0-dev",
+  "version": "3.0.0-beta.1",
   "description": "词格酱 · 中文歌词写作台",
   "type": "module",
   "scripts": {
     "dev:web": "vite",
     "build:web": "vite build",
     "preview": "vite preview",
-    "test": "node tests/roundtrip.test.mjs && node tests/rhyme.test.mjs && node tests/validate.test.mjs",
+    "test": "node tests/roundtrip.test.mjs && node tests/rhyme.test.mjs && node tests/validate.test.mjs && node --test tests/v3.test.mjs",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",

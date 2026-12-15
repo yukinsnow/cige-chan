@@ -29,12 +29,12 @@ function splitCells(s){
   return {g,t};
 }
 
-function parseContentLine(s){
+function parseContentLine(s, lyrics = false){
   let note = "";
   const nm = s.match(NOTE_RE);
   if(nm){ note = nm[1].trim(); s = s.slice(0, nm.index).trim(); }
   if(!s) return null;   // 整行只有一对括号、没有歌词本体，不当成一句
-  if(/^\d+(\s*[+\-,，、\/／·\s]\s*\d+)*$/.test(s)){
+  if(!lyrics && /^\d+(\s*[+\-,，、\/／·\s]\s*\d+)*$/.test(s)){
     const g = s.split(/\D+/).filter(Boolean).map(Number).filter(n=>n>0);
     return g.length ? {g,t:"",alts:[],note} : null;
   }
@@ -44,20 +44,21 @@ function parseContentLine(s){
   return g.length ? {g,t,alts,note} : null;
 }
 
-function parseTxt(text){
+function parseTxt(text, mode = 'auto'){
+  let lyrics = mode === 'lyrics';
   const raw = text.replace(/\r/g,"").split("\n");
   const secs = []; let cur = null, title = "", first = true;
   for(const line of raw){
     const s = line.trim();
     if(!s){ if(cur && cur.lines.length) cur = null; continue; }
-    if(first){ first = false; const tm = s.match(TITLE_RE); if(tm){ title = tm[1]; continue; } }
+    if(first){ first = false; const tm = s.match(TITLE_RE); if(tm){ title = tm[1]; if(mode === 'auto') lyrics = true; continue; } }
     let name = null;
-    const m = s.match(HEAD_RE);
+    const m = !lyrics && s.match(HEAD_RE);
     if(m) name = m[1].trim();
     else if(/^[\[【].{1,24}[\]】]$/.test(s)) name = s.slice(1,-1).trim();
     if(name){ cur = {name, lines:[]}; secs.push(cur); continue; }
     if(!cur){ cur = {name:t("autoSectionName", secs.length+1), lines:[]}; secs.push(cur); }
-    const pl = parseContentLine(s);
+    const pl = parseContentLine(s, lyrics);
     if(pl) cur.lines.push(pl);
   }
   return {title, secs: secs.filter(x=>x.lines.length)};
@@ -66,7 +67,7 @@ function parseTxt(text){
 function parseGroups(str){
   const s = str.trim();
   if(!s) return null;
-  if(/^\d+(\s*[+\-,，、\/／·\s]\s*\d+)*$/.test(s)){
+  if( /^\d+(\s*[+\-,，、\/／·\s]\s*\d+)*$/.test(s)){
     const g = s.split(/\D+/).filter(Boolean).map(Number).filter(n=>n>0&&n<100);
     return g.length ? g : null;
   }
