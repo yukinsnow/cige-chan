@@ -3,7 +3,7 @@
   "aiStreamHint": "데이터가 오면 대기 시간을 연장합니다. 미지원 API는 꺼 주세요.",
   "aiIdle": "무응답 제한 시간",
   "aiInterrupted": "연결이 끊겨 불완전한 응답을 버렸습니다.",
-  "pourTitle": "자동 가사 배치 (실험)",
+  "pourTitle": "자동 가사 배치",
   "pourIntro": "SVP / ACEP / VSQX / UST · AI 정렬 시 가사, 음높이, 길이, 쉼표, 이음표를 설정한 API에 전송하며 비용이 발생할 수 있습니다. 선택한 트랙만 변경합니다.",
   "pourOpen": "프로젝트 선택",
   "pourTrack": "보컬 트랙",

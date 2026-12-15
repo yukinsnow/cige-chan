@@ -3,7 +3,7 @@
   "aiStreamHint": "持續收到資料時繼續等待。介面不支援串流時請關閉。",
   "aiIdle": "無資料逾時",
   "aiInterrupted": "連線提前中斷，已捨棄不完整回覆。",
-  "pourTitle": "自動灌詞（實驗）",
+  "pourTitle": "自動灌詞",
   "pourIntro": "SVP / ACEP / VSQX / UST · 點擊 AI 對齊會將歌詞、音高、時值、休止與連音標記傳送至設定的 API，可能產生費用。只替換所選音軌，另存前請核對。",
   "pourOpen": "選擇調教工程",
   "pourTrack": "人聲音軌",

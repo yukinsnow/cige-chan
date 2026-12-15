@@ -3,7 +3,7 @@
   "aiStreamHint": "受信中は待機を延長します。非対応の API ではオフにしてください。",
   "aiIdle": "無通信タイムアウト",
   "aiInterrupted": "接続が途中で切れたため、不完全な応答を破棄しました。",
-  "pourTitle": "歌詞の自動割り当て（実験）",
+  "pourTitle": "歌詞の自動割り当て",
   "pourIntro": "SVP / ACEP / VSQX / UST · AI 整列時に歌詞、音高、長さ、休符、連音を設定済み API に送信します。料金が発生する場合があります。対象トラックのみ変更します。",
   "pourOpen": "ファイル選択",
   "pourTrack": "歌唱トラック",
