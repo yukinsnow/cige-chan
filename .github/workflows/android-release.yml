@@ -20,6 +20,8 @@ jobs:
 
       - name: 安装 Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: 安装 Android NDK
         id: setup-ndk
